@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LangGraph Research Agent</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --border: #1e1e2e;
+    --accent: #7c6af7;
+    --accent2: #4ecca3;
+    --text: #e2e2f0;
+    --muted: #666680;
+    --planner: #f7c56a;
+    --researcher: #4ecca3;
+    --critic: #f76a8a;
+    --writer: #7c6af7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 24px 40px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .logo {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  header h1 { font-size: 1.1rem; font-weight: 700; letter-spacing: 0.05em; }
+  header span { font-size: 0.75rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+  .badge {
+    margin-left: auto;
+    padding: 4px 10px;
+    border: 1px solid var(--accent);
+    border-radius: 20px;
+    font-size: 0.7rem;
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Layout ── */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 420px 1fr;
+    gap: 0;
+    height: calc(100vh - 73px);
+  }
+
+  /* ── Left Panel ── */
+  .left-panel {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 32px;
+    gap: 24px;
+    overflow-y: auto;
+  }
+
+  .panel-title {
+    font-size: 0.7rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  textarea {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 0.95rem;
+    padding: 16px;
+    resize: none;
+    height: 120px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s;
+    line-height: 1.6;
+  }
+  textarea:focus { border-color: var(--accent); }
+  textarea::placeholder { color: var(--muted); }
+
+  .examples-label { font-size: 0.75rem; color: var(--muted); margin-bottom: 8px; }
+  .examples { display: flex; flex-direction: column; gap: 6px; }
+  .example-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: left;
+  }
+  .example-chip:hover { border-color: var(--accent); color: var(--text); }
+
+  .run-btn {
+    background: linear-gradient(135deg, var(--accent), #5b52d4);
+    border: none;
+    border-radius: 10px;
+    color: white;
+    font-family: 'Syne', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 700;
+    padding: 14px;
+    cursor: pointer;
+    width: 100%;
+    transition: opacity 0.2s, transform 0.1s;
+    letter-spacing: 0.03em;
+  }
+  .run-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  /* ── Agent Pipeline Viz ── */
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .pipeline-node {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: all 0.3s;
+    position: relative;
+  }
+  .pipeline-node.active {
+    border-color: var(--node-color);
+    background: color-mix(in srgb, var(--node-color) 8%, var(--surface));
+    box-shadow: 0 0 20px color-mix(in srgb, var(--node-color) 20%, transparent);
+  }
+  .pipeline-node.done {
+    border-color: color-mix(in srgb, var(--node-color) 40%, var(--border));
+  }
+  .pipeline-connector {
+    width: 1px;
+    height: 12px;
+    background: var(--border);
+    margin: 0 auto;
+    margin-left: 25px;
+  }
+  .node-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--node-color, var(--muted));
+    flex-shrink: 0;
+  }
+  .pipeline-node.active .node-dot {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.4); }
+  }
+  .node-label { font-size: 0.85rem; font-weight: 700; }
+  .node-desc { font-size: 0.72rem; color: var(--muted); }
+  .node-status {
+    margin-left: auto;
+    font-size: 0.7rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+  }
+  .pipeline-node.done .node-status { color: var(--node-color); }
+
+  /* ── Confidence bar ── */
+  .confidence-wrap { }
+  .confidence-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+    color: var(--muted);
+  }
+  .conf-val { color: var(--accent2); font-family: 'JetBrains Mono', monospace; font-weight: 700; }
+  .conf-bar-bg {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .conf-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.8s ease;
+  }
+
+  /* ── Right Panel ── */
+  .right-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .right-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+  }
+  .tab {
+    padding: 16px 20px;
+    font-size: 0.8rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    letter-spacing: 0.05em;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .tab-content { flex: 1; overflow: hidden; position: relative; }
+  .tab-pane {
+    position: absolute; inset: 0;
+    padding: 32px;
+    overflow-y: auto;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .tab-pane.active { opacity: 1; pointer-events: all; }
+
+  /* ── Events Log ── */
+  .events-list { display: flex; flex-direction: column; gap: 8px; }
+  .event-item {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-radius: 8px;
+    border-left: 3px solid var(--border);
+    font-size: 0.82rem;
+    animation: slideIn 0.3s ease;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-10px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .event-item.planner  { border-left-color: var(--planner); }
+  .event-item.researcher { border-left-color: var(--researcher); }
+  .event-item.critic   { border-left-color: var(--critic); }
+  .event-item.writer   { border-left-color: var(--writer); }
+  .event-icon { font-size: 1rem; flex-shrink: 0; }
+  .event-text { color: var(--text); line-height: 1.5; }
+  .event-time { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--muted); flex-shrink: 0; }
+
+  /* ── Report ── */
+  .report-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 16px;
+    color: var(--muted);
+  }
+  .report-placeholder .big-icon { font-size: 3rem; }
+  .report-placeholder p { font-size: 0.9rem; }
+
+  .report-content {
+    display: none;
+    flex-direction: column;
+    gap: 0;
+  }
+  .report-content.visible { display: flex; }
+
+  .report-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+  }
+  .report-meta {
+    display: flex;
+    gap: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .report-meta span { color: var(--accent2); }
+
+  .copy-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .report-body { line-height: 1.8; font-size: 0.92rem; }
+  .report-body h1, .report-body h2, .report-body h3 {
+    font-family: 'Syne', sans-serif;
+    color: var(--text);
+    margin: 20px 0 10px;
+  }
+  .report-body h1 { font-size: 1.4rem; }
+  .report-body h2 { font-size: 1.1rem; color: var(--accent); }
+  .report-body h3 { font-size: 0.95rem; color: var(--accent2); }
+  .report-body p { color: #b0b0c8; margin-bottom: 12px; }
+  .report-body ul, .report-body ol { padding-left: 20px; margin-bottom: 12px; color: #b0b0c8; }
+  .report-body li { margin-bottom: 6px; }
+  .report-body strong { color: var(--text); }
+  .report-body code {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    color: var(--accent2);
+  }
+  .report-body hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 20px 0;
+  }
+
+  /* ── Sources ── */
+  .sources-list { display: flex; flex-direction: column; gap: 8px; }
+  .source-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    word-break: break-all;
+    transition: border-color 0.2s;
+  }
+  .source-item:hover { border-color: var(--accent); }
+  .source-num {
+    color: var(--accent);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  /* ── Empty state ── */
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 60px 0;
+    font-size: 0.85rem;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🤖</div>
+  <div>
+    <h1>LangGraph Research Agent</h1>
+    <span>Multi-Agent Agentic Pipeline</span>
+  </div>
+  <div class="badge">LangGraph v0.2</div>
+</header>
+
+<main>
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+    <div>
+      <div class="panel-title" style="margin-bottom:12px">Research Query</div>
+      <textarea id="queryInput" placeholder="Ask anything... e.g. What are the latest breakthroughs in quantum computing?"></textarea>
+    </div>
+
+    <div>
+      <div class="examples-label">Try an example:</div>
+      <div class="examples">
+        <button class="example-chip" onclick="setExample(this)">Impact of LLMs on software engineering jobs in 2024</button>
+        <button class="example-chip" onclick="setExample(this)">How does Retrieval-Augmented Generation (RAG) work?</button>
+        <button class="example-chip" onclick="setExample(this)">Latest advancements in quantum computing</button>
+      </div>
+    </div>
+
+    <button class="run-btn" id="runBtn" onclick="startResearch()">▶ Run Research Agent</button>
+
+    <!-- Pipeline Nodes -->
+    <div>
+      <div class="panel-title" style="margin-bottom:12px">Agent Pipeline</div>
+      <div class="pipeline">
+        <div class="pipeline-node" id="node-planner" style="--node-color: var(--planner)">
+          <div class="node-dot"></div>
+          <div>
+            <div class="node-label">Planner</div>
+            <div class="node-desc">Breaks query into sub-tasks</div>
+          </div>
+          <div class="node-status" id="status-planner">idle</div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" id="node-researcher" style="--node-color: var(--researcher)">
+          <div class="node-dot"></div>
+          <div>
+            <div class="node-label">Researcher</div>
+            <div class="node-desc">Searches web & Wikipedia</div>
+          </div>
+          <div class="node-status" id="status-researcher">idle</div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" id="node-critic" style="--node-color: var(--critic)">
+          <div class="node-dot"></div>
+          <div>
+            <div class="node-label">Critic</div>
+            <div class="node-desc">Fact-checks, scores confidence</div>
+          </div>
+          <div class="node-status" id="status-critic">idle</div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" id="node-writer" style="--node-color: var(--writer)">
+          <div class="node-dot"></div>
+          <div>
+            <div class="node-label">Writer</div>
+            <div class="node-desc">Synthesizes final report</div>
+          </div>
+          <div class="node-status" id="status-writer">idle</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confidence Score -->
+    <div class="confidence-wrap">
+      <div class="confidence-row">
+        <span>Confidence Score</span>
+        <span class="conf-val" id="confVal">—</span>
+      </div>
+      <div class="conf-bar-bg">
+        <div class="conf-bar" id="confBar"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+    <div class="right-tabs">
+      <div class="tab active" onclick="switchTab('events', this)">Events Log</div>
+      <div class="tab" onclick="switchTab('report', this)">Report</div>
+      <div class="tab" onclick="switchTab('sources', this)">Sources</div>
+    </div>
+
+    <div class="tab-content">
+      <!-- Events -->
+      <div class="tab-pane active" id="pane-events">
+        <div id="eventsList" class="events-list">
+          <div class="empty">Run the agent to see events stream here...</div>
+        </div>
+      </div>
+
+      <!-- Report -->
+      <div class="tab-pane" id="pane-report">
+        <div class="report-placeholder" id="reportPlaceholder">
+          <div class="big-icon">📄</div>
+          <p>Report will appear here after the Writer agent finishes.</p>
+        </div>
+        <div class="report-content" id="reportContent">
+          <div class="report-header">
+            <div class="report-meta">
+              Confidence: <span id="rConfidence">—</span> &nbsp;|&nbsp; Sources: <span id="rSources">—</span>
+            </div>
+            <button class="copy-btn" onclick="copyReport()">Copy Markdown</button>
+          </div>
+          <div class="report-body" id="reportBody"></div>
+        </div>
+      </div>
+
+      <!-- Sources -->
+      <div class="tab-pane" id="pane-sources">
+        <div id="sourcesList" class="sources-list">
+          <div class="empty">Sources collected during research will appear here.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── Minimal Markdown renderer ──────────────────────────────────────────────
+function renderMarkdown(md) {
+  return md
+    .replace(/^---$/gm, '<hr>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/^\* (.+)$/gm, '<li>$1</li>')
+    .replace(/^- (.+)$/gm, '<li>$1</li>')
+    .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
+    .replace(/\n\n/g, '</p><p>')
+    .replace(/^(?!<[hul]|<hr|<\/p|<p)(.+)$/gm, '<p>$1</p>');
+}
+
+// ── State ──────────────────────────────────────────────────────────────────
+let currentRunId = null;
+let reportMarkdown = "";
+let eventSource = null;
+
+const NODE_CONFIG = {
+  planner:    { icon: "📋", label: "Planner",    color: "planner" },
+  researcher: { icon: "🔍", label: "Researcher", color: "researcher" },
+  critic:     { icon: "🧐", label: "Critic",     color: "critic" },
+  writer:     { icon: "✍️", label: "Writer",     color: "writer" },
+};
+
+// ── Tab switching ──────────────────────────────────────────────────────────
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('pane-' + name).classList.add('active');
+}
+
+// ── Example queries ────────────────────────────────────────────────────────
+function setExample(el) {
+  document.getElementById('queryInput').value = el.textContent;
+}
+
+// ── Pipeline node state ────────────────────────────────────────────────────
+function setNodeState(nodeName, state) {
+  const el = document.getElementById('node-' + nodeName);
+  const statusEl = document.getElementById('status-' + nodeName);
+  if (!el) return;
+  el.classList.remove('active', 'done');
+  if (state === 'active') { el.classList.add('active'); statusEl.textContent = 'running...'; }
+  else if (state === 'done') { el.classList.add('done'); statusEl.textContent = '✓ done'; }
+  else { statusEl.textContent = 'idle'; }
+}
+
+function resetPipeline() {
+  ['planner','researcher','critic','writer'].forEach(n => setNodeState(n, 'idle'));
+  document.getElementById('confVal').textContent = '—';
+  document.getElementById('confBar').style.width = '0%';
+}
+
+// ── Add event to log ───────────────────────────────────────────────────────
+function addEvent(icon, text, nodeClass, time) {
+  const list = document.getElementById('eventsList');
+  if (list.querySelector('.empty')) list.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'event-item ' + (nodeClass || '');
+  el.innerHTML = `
+    <span class="event-icon">${icon}</span>
+    <span class="event-text">${text}</span>
+    <span class="event-time">${time || new Date().toLocaleTimeString()}</span>
+  `;
+  list.appendChild(el);
+  list.scrollTop = list.scrollHeight;
+}
+
+// ── Main: Start Research ───────────────────────────────────────────────────
+async function startResearch() {
+  const query = document.getElementById('queryInput').value.trim();
+  if (!query) { alert('Please enter a research query.'); return; }
+
+  // Reset UI
+  document.getElementById('eventsList').innerHTML = '<div class="empty">Starting agent pipeline...</div>';
+  document.getElementById('reportPlaceholder').style.display = 'flex';
+  document.getElementById('reportContent').classList.remove('visible');
+  document.getElementById('sourcesList').innerHTML = '<div class="empty">Collecting sources...</div>';
+  document.getElementById('runBtn').disabled = true;
+  resetPipeline();
+  reportMarkdown = "";
+
+  addEvent('🚀', `Starting research: <strong>${query.slice(0,70)}${query.length>70?'...':''}</strong>`, '');
+
+  try {
+    // 1. POST /research to start the run
+    const res = await fetch('/research', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Failed to start research');
+    }
+
+    const { run_id } = await res.json();
+    currentRunId = run_id;
+    addEvent('📬', `Run started &nbsp;<code>${run_id.slice(0,8)}...</code>`, '');
+
+    // 2. Open SSE stream
+    if (eventSource) eventSource.close();
+    eventSource = new EventSource(`/research/${run_id}/stream`);
+
+    eventSource.addEventListener('node_complete', (e) => {
+      const data = JSON.parse(e.data);
+      const node = data.node;
+      const cfg = NODE_CONFIG[node];
+      if (!cfg) return;
+
+      // Mark previous node done, current done
+      if (node === 'planner') {
+        setNodeState('planner', 'done');
+        setNodeState('researcher', 'active');
+        addEvent(cfg.icon, `<strong>Planner</strong> decomposed query into sub-tasks`, cfg.color);
+      } else if (node === 'researcher') {
+        setNodeState('researcher', 'done');
+        setNodeState('critic', 'active');
+        addEvent(cfg.icon, `<strong>Researcher</strong> gathered web & Wikipedia results`, cfg.color);
+      } else if (node === 'critic') {
+        setNodeState('critic', 'done');
+        const nextStatus = data.status;
+        if (nextStatus === 'researching') {
+          setNodeState('researcher', 'active');
+          addEvent(cfg.icon, `<strong>Critic</strong> flagged gaps — looping back to Researcher`, cfg.color);
+        } else {
+          setNodeState('writer', 'active');
+          addEvent(cfg.icon, `<strong>Critic</strong> approved research — proceeding to Writer`, cfg.color);
+        }
+      } else if (node === 'writer') {
+        setNodeState('writer', 'done');
+        addEvent(cfg.icon, `<strong>Writer</strong> generating final report...`, cfg.color);
+      }
+    });
+
+    eventSource.addEventListener('report_ready', async (e) => {
+      eventSource.close();
+      addEvent('✅', '<strong>Report ready!</strong> Switch to the Report tab.', '');
+
+      // Fetch full report
+      const reportRes = await fetch(`/research/${run_id}/report`);
+      if (reportRes.ok) {
+        const data = await reportRes.json();
+        reportMarkdown = data.report || '';
+        const conf = Math.round((data.confidence_score || 0) * 100);
+        const srcs = (data.sources || []).length;
+
+        // Update confidence bar
+        document.getElementById('confVal').textContent = conf + '%';
+        document.getElementById('confBar').style.width = conf + '%';
+
+        // Render report
+        document.getElementById('reportPlaceholder').style.display = 'none';
+        document.getElementById('reportContent').classList.add('visible');
+        document.getElementById('rConfidence').textContent = conf + '%';
+        document.getElementById('rSources').textContent = srcs;
+        document.getElementById('reportBody').innerHTML = renderMarkdown(reportMarkdown);
+
+        // Render sources
+        const srcList = document.getElementById('sourcesList');
+        if (data.sources && data.sources.length) {
+          srcList.innerHTML = data.sources.map((s, i) =>
+            `<div class="source-item"><span class="source-num">[${i+1}]</span>${s}</div>`
+          ).join('');
+        } else {
+          srcList.innerHTML = '<div class="empty">No sources collected (API keys may not be set).</div>';
+        }
+      }
+
+      document.getElementById('runBtn').disabled = false;
+    });
+
+    eventSource.addEventListener('error', (e) => {
+      const data = JSON.parse(e.data || '{}');
+      addEvent('❌', `Error: ${data.error || 'Unknown error'}`, '');
+      document.getElementById('runBtn').disabled = false;
+      eventSource.close();
+    });
+
+    eventSource.onerror = () => {
+      // SSE connection closed (normal after 'done')
+      document.getElementById('runBtn').disabled = false;
+    };
+
+  } catch (err) {
+    addEvent('❌', `Failed to start: ${err.message}`, '');
+    addEvent('ℹ️', 'Make sure the FastAPI server is running: <code>uvicorn api.main:app --reload</code>', '');
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+// ── Copy report ────────────────────────────────────────────────────────────
+function copyReport() {
+  navigator.clipboard.writeText(reportMarkdown).then(() => {
+    const btn = document.querySelector('.copy-btn');
+    btn.textContent = '✓ Copied!';
+    setTimeout(() => btn.textContent = 'Copy Markdown', 2000);
+  });
+}
+
+// ── Initialize planner as first active ────────────────────────────────────
+window.addEventListener('load', () => {
+  // Pre-fill example
+  document.getElementById('queryInput').value = '';
+});
+</script>
+
+</body>
+</html>
